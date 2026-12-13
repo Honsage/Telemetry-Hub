@@ -1,0 +1,150 @@
+services:
+  traefik:
+    image: traefik:v3.1
+    command:
+      - "--api.insecure=true"
+      - "--providers.docker=true"
+      - "--providers.docker.exposedbydefault=false"
+      - "--entrypoints.web.address=:80"
+    ports:
+      - "${TRAEFIK_HTTP_PORT}:80"
+      - "${TRAEFIK_DASHBOARD_PORT}:8080"
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock:ro
+    networks: [iot-net]
+
+  postgres-ingestion:
+    image: postgres:16
+    environment:
+      POSTGRES_DB: ${INGESTION_DB_NAME}
+      POSTGRES_USER: ${INGESTION_DB_USER}
+      POSTGRES_PASSWORD: ${INGESTION_DB_PASSWORD}
+    ports:
+      - "${INGESTION_DB_PORT}:5432"
+    volumes:
+      - pg-ingestion-data:/var/lib/postgresql/data
+    networks: [iot-net]
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${INGESTION_DB_USER} -d ${INGESTION_DB_NAME}"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+  postgres-alerting:
+    image: postgres:16
+    environment:
+      POSTGRES_DB: ${ALERTING_DB_NAME}
+      POSTGRES_USER: ${ALERTING_DB_USER}
+      POSTGRES_PASSWORD: ${ALERTING_DB_PASSWORD}
+    ports:
+      - "${ALERTING_DB_PORT}:5432"
+    volumes:
+      - pg-alerting-data:/var/lib/postgresql/data
+    networks: [iot-net]
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${ALERTING_DB_USER} -d ${ALERTING_DB_NAME}"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+  postgres-incident:
+    image: postgres:16
+    environment:
+      POSTGRES_DB: ${INCIDENT_DB_NAME}
+      POSTGRES_USER: ${INCIDENT_DB_USER}
+      POSTGRES_PASSWORD: ${INCIDENT_DB_PASSWORD}
+    ports:
+      - "${INCIDENT_DB_PORT}:5432"
+    volumes:
+      - pg-incident-data:/var/lib/postgresql/data
+    networks: [iot-net]
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${INCIDENT_DB_USER} -d ${INCIDENT_DB_NAME}"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+  kafka:
+    image: apache/kafka:3.7.0
+    environment:
+      KAFKA_NODE_ID: 1
+      KAFKA_PROCESS_ROLES: broker,controller
+      KAFKA_LISTENERS: PLAINTEXT://:9092,CONTROLLER://:9093
+      KAFKA_ADVERTISED_LISTENERS: PLAINTEXT://kafka:9092
+      KAFKA_CONTROLLER_QUORUM_VOTERS: 1@kafka:9093
+      KAFKA_CONTROLLER_LISTENER_NAMES: CONTROLLER
+      KAFKA_LISTENER_SECURITY_PROTOCOL_MAP: CONTROLLER:PLAINTEXT,PLAINTEXT:PLAINTEXT
+      KAFKA_OFFSETS_TOPIC_REPLICATION_FACTOR: 1
+    ports:
+      - "${KAFKA_PORT}:9092"
+    networks: [iot-net]
+
+  api-gateway:
+    build: ./api-gateway
+    depends_on:
+      - ingestion-service
+      - alerting-service
+      - incident-service
+    labels:
+      - "traefik.enable=true"
+      - "traefik.http.routers.gateway.rule=PathPrefix(`/api`)"
+      - "traefik.http.services.gateway.loadbalancer.server.port=${GATEWAY_PORT}"
+    networks: [iot-net]
+
+  ingestion-service:
+    build: ./ingestion-service
+    depends_on:
+      postgres-ingestion:
+        condition: service_healthy
+      kafka:
+        condition: service_started
+    environment:
+      SERVER_PORT: ${INGESTION_PORT}
+      SPRING_R2DBC_URL: r2dbc:postgresql://postgres-ingestion:5432/${INGESTION_DB_NAME}
+      SPRING_R2DBC_USERNAME: ${INGESTION_DB_USER}
+      SPRING_R2DBC_PASSWORD: ${INGESTION_DB_PASSWORD}
+      SPRING_KAFKA_BOOTSTRAP_SERVERS: kafka:9092
+    networks: [iot-net]
+
+  alerting-service:
+    build: ./alerting-service
+    depends_on:
+      postgres-alerting:
+        condition: service_healthy
+      kafka:
+        condition: service_started
+      ingestion-service:
+        condition: service_started
+    environment:
+      SERVER_PORT: ${ALERTING_PORT}
+      SPRING_R2DBC_URL: r2dbc:postgresql://postgres-alerting:5432/${ALERTING_DB_NAME}
+      SPRING_R2DBC_USERNAME: ${ALERTING_DB_USER}
+      SPRING_R2DBC_PASSWORD: ${ALERTING_DB_PASSWORD}
+      SPRING_KAFKA_BOOTSTRAP_SERVERS: kafka:9092
+    networks: [iot-net]
+
+  incident-service:
+    build: ./incident-service
+    depends_on:
+      postgres-incident:
+        condition: service_healthy
+      kafka:
+        condition: service_started
+      alerting-service:
+        condition: service_started
+    environment:
+      SERVER_PORT: ${INCIDENT_PORT}
+      SPRING_DATASOURCE_URL: jdbc:postgresql://postgres-incident:5432/${INCIDENT_DB_NAME}
+      SPRING_DATASOURCE_USERNAME: ${INCIDENT_DB_USER}
+      SPRING_DATASOURCE_PASSWORD: ${INCIDENT_DB_PASSWORD}
+      SPRING_KAFKA_BOOTSTRAP_SERVERS: kafka:9092
+    networks: [iot-net]
+
+volumes:
+  pg-ingestion-data:
+  pg-alerting-data:
+  pg-incident-data:
+
+networks:
+  iot-net:
+    driver: bridge
