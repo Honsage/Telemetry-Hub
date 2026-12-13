@@ -1,0 +1,50 @@
+server:
+  port: ${SERVER_PORT:8080}
+
+spring:
+  application:
+    name: api-gateway
+  cloud:
+    gateway:
+      routes:
+        # --- health каждого сервиса ---
+        - id: ingestion-health
+          uri: http://ingestion-service:8080
+          predicates:
+            - Path=/api/telemetry/health
+          filters:
+            - SetPath=/actuator/health
+
+        - id: alerting-health
+          uri: http://alerting-service:8080
+          predicates:
+            - Path=/api/alerts/health
+          filters:
+            - SetPath=/actuator/health
+
+        - id: incident-health
+          uri: http://incident-service:8080
+          predicates:
+            - Path=/api/incidents/health
+          filters:
+            - SetPath=/actuator/health
+
+        # --- обычные маршруты ---
+        - id: ingestion
+          uri: http://ingestion-service:8080
+          predicates:
+            - Path=/api/telemetry/**
+        - id: alerting
+          uri: http://alerting-service:8080
+          predicates:
+            - Path=/api/alerts/**
+        - id: incident
+          uri: http://incident-service:8080
+          predicates:
+            - Path=/api/incidents/**
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,info
