@@ -4,11 +4,8 @@ import java.time.LocalDateTime;
 
 public record AlertRaised(
         Long alertId,
-        Long ruleId,
         String deviceId,
         String metric,
-        double actualValue,
-        double threshold,
-        String severity,
+        double delta,
         LocalDateTime createdAt
 ) {}

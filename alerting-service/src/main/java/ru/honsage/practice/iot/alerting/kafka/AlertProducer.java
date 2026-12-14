@@ -17,9 +17,9 @@ public class AlertProducer {
     }
 
     public void publish(Alert a) {
+        double delta = a.actualValue() - a.threshold();
         AlertRaised event = new AlertRaised(
-                a.id(), a.ruleId(), a.deviceId(), a.metric(),
-                a.actualValue(), a.threshold(), a.severity(), a.createdAt());
+                a.id(), a.deviceId(), a.metric(), delta, a.createdAt());
         kafkaTemplate.send(TOPIC, a.deviceId(), event);
     }
 }
