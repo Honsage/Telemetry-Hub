@@ -8,6 +8,7 @@ import reactor.core.publisher.Mono;
 import ru.honsage.practice.iot.ingestion.kafka.TelemetryProducer;
 import ru.honsage.practice.iot.ingestion.model.TelemetryRecord;
 import ru.honsage.practice.iot.ingestion.repository.TelemetryRepository;
+import ru.honsage.practice.iot.ingestion.stream.TelemetrySink;
 
 import java.time.Duration;
 import java.time.LocalDateTime;
@@ -18,10 +19,12 @@ public class TelemetryController {
 
     private final TelemetryRepository repository;
     private final TelemetryProducer producer;
+    private final TelemetrySink sink;
 
-    public TelemetryController(TelemetryRepository repository, TelemetryProducer producer) {
+    public TelemetryController(TelemetryRepository repository, TelemetryProducer producer, TelemetrySink sink) {
         this.repository = repository;
         this.producer = producer;
+        this.sink = sink;
     }
 
     @GetMapping("/{deviceId}")
@@ -32,10 +35,8 @@ public class TelemetryController {
 
     @GetMapping(value = "/{deviceId}/stream", produces = MediaType.TEXT_EVENT_STREAM_VALUE)
     public Flux<TelemetryRecord> stream(@PathVariable String deviceId) {
-        return Flux.interval(Duration.ofSeconds(2))
-                .take(10)
-                .flatMap(seq -> repository.findRecentByDevice(deviceId, 1))
-                .distinct();
+        return sink.flux()
+                .filter(r -> deviceId.equals(r.deviceId()));
     }
 
     @PostMapping
@@ -49,6 +50,9 @@ public class TelemetryController {
                 incoming.timestamp() != null ? incoming.timestamp() : LocalDateTime.now()
         );
         return repository.save(toSave)
-                .doOnNext(producer::publish);
+                .doOnNext(record -> {
+                    producer.publish(record);
+                    sink.emit(record);
+                });
     }
 }
