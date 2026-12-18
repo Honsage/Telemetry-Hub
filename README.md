@@ -4,14 +4,7 @@
 
 ## Архитектура
 
-```
-Client → Traefik → API Gateway
-                        ├── /api/telemetry → Ingestion Service
-                        ├── /api/alerts    → Alerting Service
-                        └── /api/incidents → Incident Service
-
-Ingestion Service ──Kafka──→ Alerting Service ──Kafka──→ Incident Service
-```
+![C4:Containers](./docs/telemetry-hub-c4.drawio.svg)
 
 Traefik выполняет роль внешнего reverse proxy. API Gateway – единая точка входа для клиентских запросов, маршрутизирует их по трём бизнес-сервисам. Каждый сервис имеет собственную базу данных PostgreSQL; прямой доступ к чужим таблицам отсутствует.
 
